@@ -2,7 +2,7 @@
 
 ## Runtime invariants
 
-- Identity comes from a server-side fixture. A strict request schema rejects fields outside `profileId` and `action`.
+- Identity comes from a server-side fixture. Swipe bodies are capped at 1 KiB. A strict request schema rejects fields outside `profileId` and `action`.
 - Feed and matches are explicit, allowlisted profile projections. The feed hides all incoming-like records and counts, and its SQL order uses only the profile ID.
 - A pass returns a normal non-match. The reverse lookup runs only after an outgoing like. A match response or listing requires two likes and lists only the current participant’s pair.
 - All personalized JSON is private and non-cacheable. Routes return generic internal errors without sending logs or stack traces to the client.

@@ -18,11 +18,11 @@ npm run db:setup
 npm run dev
 ```
 
-Open http://localhost:3000/discover. On a fresh database, Like Mira, dismiss the match dialog or open Matches, and Pass Arjun. Reload to see that both decisions persisted. On mobile drag right to Like or left to Pass. On a desktop you can drag, use the visible controls, or press the arrow keys.
+Open http://localhost:3000/discover. On a fresh database, Like Mira, dismiss the match dialog or open Matches, and Pass Arjun. Reload to see that both decisions persisted. On mobile drag right to Like or left to Pass. On a desktop you can drag, use the visible controls, or use the arrow keys while focus is in the swipe deck.
 
-The app initializes SQLite on first access. It defaults to `data/coy-discover.sqlite`. Set `COY_DB_PATH` in the server environment for another location. For a custom path, pass the same environment variable to the setup command. See [.env.example](.env.example).
+The app initializes SQLite on first access. It defaults to `data/coy-discover.sqlite`. Set `COY_DB_PATH` in the server environment for another location. The app and database commands read the same Next.js environment files. See [.env.example](.env.example).
 
-To restart the demo from scratch, stop the development server first. This explicitly deletes the local demo database.
+To restart the demo from scratch, stop the development server first. This explicitly clears progress in the default development database and restores its seed records.
 
 ```sh
 npm run db:reset -- --confirm
@@ -82,6 +82,7 @@ A pass or an unreciprocated like returns `{"isMatch":false,"createdMatch":false}
 | `400`  | Malformed JSON, invalid fields, invalid action, or self-swipe |
 | `404`  | The target profile doesn’t exist                              |
 | `409`  | A different decision was already recorded for the pair        |
+| `413`  | The body exceeds 1 KiB                                        |
 | `415`  | The request body uses a media type other than JSON            |
 | `500`  | Internal failure with a generic error body                    |
 
@@ -103,7 +104,7 @@ node tests/production-smoke.mjs
 npm start
 ```
 
-Tests use isolated temporary SQLite files. On Linux CI, use `npx playwright install --with-deps chromium` if browser system packages are missing. Browser tests run on port 3188, so leave that port free.
+Tests use isolated temporary SQLite files. The production smoke check exercises concurrent writes across two Next.js processes and then checks persistence after a restart. On Linux CI, use `npx playwright install --with-deps chromium` if browser system packages are missing. Browser tests run on port 3188, so leave that port free.
 
 For hosting, run the Node build on a service with a persistent writable volume. Set `COY_DB_PATH` to a file on that volume and use one instance backed by that volume. Keep the deployment private if you want progress to remain yours. All visitors share the same demo identity and progress. Bringing real users on board would require authentication, authorization, and a production privacy and abuse-prevention model.
 
