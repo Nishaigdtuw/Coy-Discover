@@ -1,9 +1,10 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { join } from "node:path";
 import { openDatabase } from "../../database/open";
 
 test.beforeEach(() => {
-  const db = openDatabase(join(process.env.COY_E2E_DIR!, "e2e.sqlite"));
+  const db = openDatabase(process.env.COY_E2E_DB!);
   try {
     db.exec(
       "BEGIN IMMEDIATE; DELETE FROM matches; DELETE FROM swipes WHERE from_user_id = 1; COMMIT;",
@@ -105,6 +106,7 @@ test("arrow keys and pointer drags distinguish pass and like", async ({
 }) => {
   await page.goto("/discover");
   await expect(card(page)).toContainText("Mira Rao");
+  await page.getByRole("group", { name: "Swipe deck" }).focus();
   await page.keyboard.press("ArrowLeft");
   await expect(card(page)).toContainText("Arjun Mehta");
   const box = (await card(page).boundingBox())!;
@@ -232,6 +234,12 @@ test("API keeps unilateral likes private and handles concurrent, invalid, and co
     ).status(),
   ).toBe(400);
   expect((await request.post("/swipe", { data: "text" })).status()).toBe(415);
+  const oversized = await request.post("/swipe", {
+    data: JSON.stringify({ profileId: 2, action: "like" }) + " ".repeat(1024),
+    headers: { "Content-Type": "application/json" },
+  });
+  expect(oversized.status()).toBe(413);
+  expect(await (await request.get("/matches")).json()).toEqual({ matches: [] });
   const responses = await Promise.all(
     Array.from({ length: 8 }, () =>
       request.post("/swipe", { data: { profileId: 2, action: "like" } }),
@@ -311,4 +319,233 @@ test("touch drag on a mobile browser and reduced motion", async ({
   } finally {
     await context.close();
   }
+});
+
+test("ignores arrow keys in navigation and accepts them inside the deck", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/discover");
+  await expect(card(page)).toContainText("Mira Rao");
+  await page.getByRole("link", { name: "Home", exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(
+    page.getByRole("link", { name: "Home", exact: true }),
+  ).toBeFocused();
+  expect((await (await request.get("/feed")).json()).profiles[0].id).toBe(2);
+  await page.getByRole("group", { name: "Swipe deck" }).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(
+    card(page).getByRole("heading", { name: "Arjun Mehta, 27" }),
+  ).toBeFocused();
+});
+
+test("checks the server before showing a card already swiped elsewhere", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/discover");
+  await expect(card(page)).toContainText("Mira Rao");
+  expect(
+    (
+      await request.post("/swipe", { data: { profileId: 3, action: "pass" } })
+    ).ok(),
+  ).toBe(true);
+  const firstCard = page.locator(".profile-card").first();
+  await firstCard.evaluate(() => {
+    const deck = document.querySelector(".deck")!;
+    const names: string[] = [];
+    Reflect.set(window, "observedCardNames", names);
+    new MutationObserver(() => {
+      const name = deck.querySelector("article h2")?.textContent;
+      if (name) names.push(name);
+    }).observe(deck, { childList: true, subtree: true });
+  });
+  await page.getByRole("button", { name: "Pass", exact: true }).click();
+  await expect(card(page)).toContainText("Leena Das");
+  expect(
+    await page.evaluate(() => Reflect.get(window, "observedCardNames")),
+  ).not.toContain("Arjun Mehta, 27");
+});
+
+test("preserves the first decision when a stale client submits the opposite action", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/discover");
+  await expect(card(page)).toContainText("Mira Rao");
+  expect(
+    (
+      await request.post("/swipe", { data: { profileId: 2, action: "pass" } })
+    ).ok(),
+  ).toBe(true);
+  await page.getByRole("button", { name: "Like", exact: true }).click();
+  const refresh = page.getByRole("button", { name: "Refresh profiles" });
+  await expect(refresh).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await refresh.click();
+  await expect(
+    card(page).getByRole("heading", { name: "Arjun Mehta, 27" }),
+  ).toBeFocused();
+  expect(await (await request.get("/matches")).json()).toEqual({ matches: [] });
+});
+
+test("malformed swipe confirmations keep the card and never celebrate", async ({
+  page,
+}) => {
+  await page.route(
+    "**/swipe",
+    (route) =>
+      route.fulfill({ json: { isMatch: "false", createdMatch: true } }),
+    { times: 1 },
+  );
+  await page.goto("/discover");
+  await expect(card(page)).toContainText("Mira Rao");
+  await page.getByRole("button", { name: "Like", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Retry like" })).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(card(page)).toContainText("Mira Rao");
+  await page.getByRole("button", { name: "Retry like" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("a feed request that stalls becomes retryable", async ({ page }) => {
+  let resume: () => void = () => {};
+  let allowFeed = false;
+  const waiting = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  await page.clock.install();
+  await page.route("**/feed", async (route) => {
+    if (allowFeed) return route.continue();
+    await waiting;
+    await route.abort();
+  });
+  try {
+    const requested = page.waitForRequest(
+      (request) => new URL(request.url()).pathname === "/feed",
+    );
+    await page.goto("/discover", { waitUntil: "domcontentloaded" });
+    await requested;
+    await page.clock.fastForward(8100);
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    allowFeed = true;
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(card(page)).toContainText("Mira Rao");
+  } finally {
+    resume();
+  }
+});
+
+test("cancelled touch and vertical scroll leave the card untouched on a short phone", async ({
+  browser,
+  baseURL,
+  request,
+}) => {
+  const context = await browser.newContext({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 320, height: 568 },
+    reducedMotion: "reduce",
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(baseURL + "/discover");
+    await expect(card(page)).toContainText("Mira Rao");
+    const cdp = await context.newCDPSession(page);
+    const box = (await card(page).boundingBox())!;
+    const x = Math.round(box.x + box.width / 2);
+    const y = Math.round(box.y + 150);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    for (let distance = 12; distance <= 108; distance += 12) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: x + distance, y }],
+      });
+    }
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(320);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchCancel",
+      touchPoints: [],
+    });
+    await expect(card(page)).toContainText("Mira Rao");
+    await expect(
+      page.getByRole("button", { name: "Like", exact: true }),
+    ).toBeEnabled();
+
+    await expect
+      .poll(async () => (await card(page).boundingBox())?.x)
+      .toBeCloseTo(box.x, 0);
+    const metrics = await page.evaluate(() => ({
+      viewport: window.innerHeight,
+      document: document.documentElement.scrollHeight,
+      touchAction: getComputedStyle(document.querySelector("article")!)
+        .touchAction,
+    }));
+    expect(metrics.document).toBeGreaterThan(metrics.viewport);
+    expect(metrics.touchAction).toContain("pan-y");
+    expect(metrics.touchAction).toContain("pinch-zoom");
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    for (let distance = 18; distance <= 144; distance += 18) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x, y: y - distance }],
+      });
+      // Pace the synthetic touch so Chromium can process native scroll frames.
+      await new Promise((resolve) => setTimeout(resolve, 24));
+    }
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await expect
+      .poll(() => page.evaluate(() => window.scrollY))
+      .toBeGreaterThan(0);
+    expect((await (await request.get("/feed")).json()).profiles[0].id).toBe(2);
+    await page.getByRole("button", { name: "Pass", exact: true }).click();
+    await expect(card(page)).toContainText("Arjun Mehta");
+  } finally {
+    await context.close();
+  }
+});
+
+test("automated accessibility checks across Home, Discover, dialog, and Matches", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+
+  async function check() {
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(
+      results.violations.map(({ id, nodes }) => ({
+        id,
+        targets: nodes.map(({ target }) => target),
+      })),
+    ).toEqual([]);
+  }
+
+  await page.goto("/");
+  await check();
+  await page.getByRole("link", { name: "Discover", exact: true }).click();
+  await expect(card(page)).toContainText("Mira Rao");
+  await check();
+  await page.getByRole("button", { name: "Like", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await check();
+  await dialog.getByRole("link", { name: "View Matches" }).click();
+  await expect(
+    page.getByRole("list", { name: "Mutual matches" }),
+  ).toBeVisible();
+  await check();
 });

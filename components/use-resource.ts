@@ -16,6 +16,10 @@ export function useResource<T>(url: string) {
 
   useEffect(() => {
     const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      setResource({ status: "error" });
+      controller.abort();
+    }, 8000);
     async function load() {
       try {
         const response = await fetch(url, {
@@ -27,10 +31,15 @@ export function useResource<T>(url: string) {
         if (!controller.signal.aborted) setResource({ status: "ready", value });
       } catch {
         if (!controller.signal.aborted) setResource({ status: "error" });
+      } finally {
+        window.clearTimeout(timeout);
       }
     }
     void load();
-    return () => controller.abort();
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, [url, attempt]);
 
   return { resource, reload };

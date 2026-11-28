@@ -33,10 +33,13 @@ export function ProfileCard({
       style={{ x, rotate }}
       drag={disabled ? false : "x"}
       dragMomentum={false}
-      onDragEnd={(_, info) => {
+      onDragEnd={(event, info) => {
+        const horizontal = Math.abs(info.offset.x);
         if (
-          Math.abs(info.offset.x) >= 90 ||
-          (Math.abs(info.offset.x) >= 40 && Math.abs(info.velocity.x) >= 750)
+          event.type === "pointerup" &&
+          horizontal > Math.abs(info.offset.y) &&
+          (horizontal >= 90 ||
+            (horizontal >= 40 && Math.abs(info.velocity.x) >= 750))
         ) {
           onSwipe(info.offset.x > 0 ? "like" : "pass");
         }

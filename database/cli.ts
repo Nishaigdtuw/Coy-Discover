@@ -1,21 +1,39 @@
-import { rmSync } from "node:fs";
-import { databasePath, defaultDatabasePath, openDatabase } from "./open";
+import { loadEnvConfig } from "@next/env";
+import {
+  databasePath,
+  defaultDatabasePath,
+  openDatabase,
+  transaction,
+} from "./open";
+import { seed } from "./seed";
 
+loadEnvConfig(process.cwd(), process.env.NODE_ENV !== "production");
 const path = databasePath();
-if (process.argv[2] === "reset") {
-  if (
-    process.argv[3] !== "--confirm" ||
+const reset = process.argv[2] === "reset";
+
+if (
+  reset &&
+  (process.argv[3] !== "--confirm" ||
     process.env.NODE_ENV === "production" ||
-    path !== defaultDatabasePath
-  ) {
-    console.error(
-      "Reset requires --confirm and works only on the default development database.",
-    );
-    process.exit(1);
-  }
-  // Stop the development server before invoking reset.
-  for (const suffix of ["", "-wal", "-shm"])
-    rmSync(path + suffix, { force: true });
+    path !== defaultDatabasePath)
+) {
+  console.error(
+    "Reset requires --confirm and works only on the default development database.",
+  );
+  process.exit(1);
 }
-openDatabase(path).close();
+
+const database = openDatabase(path);
+try {
+  if (reset) {
+    transaction(database, () => {
+      database.exec(
+        "DELETE FROM matches; DELETE FROM swipes; DELETE FROM profiles;",
+      );
+      seed(database);
+    });
+  }
+} finally {
+  database.close();
+}
 console.log("Coy Discover database ready at", path);

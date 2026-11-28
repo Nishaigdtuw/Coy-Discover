@@ -11,13 +11,23 @@ export function Loading({ label }: { label: string }) {
   );
 }
 
-export function LoadError({ onRetry }: { onRetry: () => void }) {
+export function LoadError({
+  onRetry,
+  focusRetry = false,
+}: {
+  onRetry: () => void;
+  focusRetry?: boolean;
+}) {
   return (
     <section className="state-panel" role="alert">
       <CircleAlert aria-hidden />
       <h2>Couldn’t load this page</h2>
       <p>Check your connection and try again.</p>
-      <button className="button primary" onClick={onRetry}>
+      <button
+        className="button primary"
+        onClick={onRetry}
+        autoFocus={focusRetry}
+      >
         Try again
       </button>
     </section>

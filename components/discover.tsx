@@ -2,7 +2,7 @@
 
 import { CircleAlert, Heart, LockKeyhole, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { Profile, SwipeAction, SwipeResult } from "@/lib/types";
 import { MatchDialog } from "./match-dialog";
 import { ProfileCard } from "./profile-card";
@@ -13,11 +13,18 @@ type SwipeState =
   | { phase: "idle" }
   | { phase: "saving" | "retry"; action: SwipeAction }
   | { phase: "conflict" }
-  | { phase: "exiting"; action: SwipeAction; match: Profile | null }
-  | { phase: "matched"; profile: Profile };
+  | { phase: "exiting"; action: SwipeAction; match: boolean }
+  | { phase: "matched" };
 
 export function Discover() {
   const { resource, reload } = useResource<{ profiles: Profile[] }>("/feed");
+  const [restoreFocus, setRestoreFocus] = useState(false);
+
+  function refreshAfterSwipe() {
+    setRestoreFocus(true);
+    reload();
+  }
+
   return (
     <main id="main-content" className="shell discover-layout" tabIndex={-1}>
       <section className="discover-intro" aria-labelledby="discover-title">
@@ -32,9 +39,15 @@ export function Discover() {
       </section>
       <section className="deck" aria-label="Discover profiles">
         {resource.status === "loading" && <Loading label="Loading profiles" />}
-        {resource.status === "error" && <LoadError onRetry={reload} />}
+        {resource.status === "error" && (
+          <LoadError onRetry={reload} focusRetry={restoreFocus} />
+        )}
         {resource.status === "ready" && (
-          <SwipeDeck profiles={resource.value.profiles} reload={reload} />
+          <SwipeDeck
+            profile={resource.value.profiles[0]}
+            refresh={refreshAfterSwipe}
+            restoreFocus={restoreFocus}
+          />
         )}
       </section>
     </main>
@@ -42,115 +55,117 @@ export function Discover() {
 }
 
 function SwipeDeck({
-  profiles,
-  reload,
+  profile,
+  refresh,
+  restoreFocus,
 }: {
-  profiles: Profile[];
-  reload: () => void;
+  profile: Profile | undefined;
+  refresh: () => void;
+  restoreFocus: boolean;
 }) {
-  const [index, setIndex] = useState(0);
   const [state, setState] = useState<SwipeState>({ phase: "idle" });
-  const locked = useRef(false);
-  const needsFocus = useRef(false);
-  const container = useRef<HTMLDivElement>(null);
   const request = useRef<AbortController | null>(null);
+  const container = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
-  const profile = profiles[index];
   const busy = state.phase !== "idle";
 
-  useEffect(() => () => request.current?.abort(), []);
-  useEffect(() => {
-    if (state.phase !== "idle" || !needsFocus.current) return;
-    needsFocus.current = false;
-    container.current
-      ?.querySelector<HTMLElement>("[data-deck-focus]")
-      ?.focus({ preventScroll: true });
-  }, [state.phase, index]);
-
-  const submit = useCallback(
-    async (action: SwipeAction) => {
-      if (
-        !profile ||
-        locked.current ||
-        (state.phase !== "idle" &&
-          (state.phase !== "retry" || state.action !== action))
-      )
-        return;
-      locked.current = true;
-      setState({ phase: "saving", action });
-      const controller = new AbortController();
-      request.current = controller;
-      try {
-        const response = await fetch("/swipe", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ profileId: profile.id, action }),
-          signal: AbortSignal.any([
-            controller.signal,
-            AbortSignal.timeout(8000),
-          ]),
-        });
-        if (response.status === 409 || response.status === 404) {
-          setState({ phase: "conflict" });
-          return;
-        }
-        if (!response.ok) throw new Error("Swipe failed");
-        const result = (await response.json()) as SwipeResult;
-        setState({
-          phase: "exiting",
-          action,
-          match: result.isMatch ? profile : null,
-        });
-      } catch {
-        if (!controller.signal.aborted) setState({ phase: "retry", action });
-      } finally {
-        locked.current = false;
-      }
+  useEffect(
+    () => () => {
+      const controller = request.current;
+      request.current = null;
+      controller?.abort();
     },
-    [profile, state],
+    [],
   );
-
   useEffect(() => {
-    if (busy || !profile) return;
-    function onKey(event: KeyboardEvent) {
-      if (
-        event.defaultPrevented ||
-        event.repeat ||
-        event.altKey ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.shiftKey
-      )
+    if (restoreFocus)
+      container.current
+        ?.querySelector<HTMLElement>("[data-deck-focus]")
+        ?.focus({ preventScroll: true });
+  }, [restoreFocus]);
+
+  async function submit(action: SwipeAction) {
+    if (
+      !profile ||
+      request.current ||
+      (state.phase !== "idle" &&
+        (state.phase !== "retry" || state.action !== action))
+    )
+      return;
+    const controller = new AbortController();
+    request.current = controller;
+    setState({ phase: "saving", action });
+    const timeout = window.setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch("/swipe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profileId: profile.id, action }),
+        signal: controller.signal,
+      });
+      if (response.status === 409 || response.status === 404) {
+        setState({ phase: "conflict" });
         return;
-      if (
-        event.target instanceof HTMLElement &&
-        event.target.closest(
-          "input, textarea, select, [contenteditable='true']",
-        )
-      )
-        return;
-      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-        event.preventDefault();
-        void submit(event.key === "ArrowRight" ? "like" : "pass");
       }
+      if (!response.ok) throw new Error("Swipe failed");
+      const result: Partial<SwipeResult> | null = await response.json();
+      const isConfirmedMatch =
+        action === "like" &&
+        result?.isMatch === true &&
+        typeof result.createdMatch === "boolean" &&
+        typeof result.matchId === "number" &&
+        Number.isSafeInteger(result.matchId) &&
+        result.matchId > 0;
+      if (
+        !isConfirmedMatch &&
+        !(result?.isMatch === false && result.createdMatch === false)
+      ) {
+        throw new Error("Invalid swipe confirmation");
+      }
+      setState({ phase: "exiting", action, match: isConfirmedMatch });
+    } catch {
+      if (request.current === controller) {
+        request.current = null;
+        setState({ phase: "retry", action });
+      }
+    } finally {
+      window.clearTimeout(timeout);
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [busy, profile, submit]);
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (
+      busy ||
+      !profile ||
+      event.defaultPrevented ||
+      event.repeat ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      void submit(event.key === "ArrowRight" ? "like" : "pass");
+    }
+  }
 
   function finishExit() {
     if (state.phase !== "exiting") return;
-    needsFocus.current = true;
-    setIndex(index + 1);
-    setState(
-      state.match
-        ? { phase: "matched", profile: state.match }
-        : { phase: "idle" },
-    );
+    if (state.match) setState({ phase: "matched" });
+    else refresh();
   }
 
   return (
-    <div ref={container}>
+    <div
+      ref={container}
+      tabIndex={profile ? 0 : undefined}
+      role={profile ? "group" : undefined}
+      aria-label={profile ? "Swipe deck" : undefined}
+      aria-keyshortcuts={profile ? "ArrowLeft ArrowRight" : undefined}
+      onKeyDown={onKeyDown}
+    >
       <div
         className={profile ? "card-stage" : undefined}
         aria-busy={state.phase === "saving"}
@@ -160,28 +175,34 @@ function SwipeDeck({
           onExitComplete={finishExit}
           mode="wait"
         >
-          {profile && state.phase !== "exiting" && (
-            <motion.div
-              key={profile.id}
-              initial={reduced ? false : { opacity: 0, scale: 0.985 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: reduced ? 0 : 0.2 }}
-              variants={{
-                exit: (action: SwipeAction) => ({
-                  opacity: 0,
-                  x: reduced ? 0 : action === "like" ? 160 : -160,
-                  rotate: reduced ? 0 : action === "like" ? 10 : -10,
-                }),
-              }}
-              exit="exit"
-            >
-              <ProfileCard profile={profile} disabled={busy} onSwipe={submit} />
-            </motion.div>
-          )}
+          {profile &&
+            state.phase !== "exiting" &&
+            state.phase !== "matched" && (
+              <motion.div
+                key={profile.id}
+                initial={reduced ? false : { opacity: 0, scale: 0.985 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ duration: reduced ? 0 : 0.2 }}
+                variants={{
+                  exit: (action: SwipeAction) => ({
+                    opacity: 0,
+                    x: reduced ? 0 : action === "like" ? 160 : -160,
+                    rotate: reduced ? 0 : action === "like" ? 10 : -10,
+                  }),
+                }}
+                exit="exit"
+              >
+                <ProfileCard
+                  profile={profile}
+                  disabled={busy}
+                  onSwipe={submit}
+                />
+              </motion.div>
+            )}
         </AnimatePresence>
         {!profile && <EmptyState />}
       </div>
-      {profile && (
+      {profile && state.phase !== "matched" && (
         <>
           <div className="controls">
             <button
@@ -211,7 +232,7 @@ function SwipeDeck({
             ) : (
               <>
                 <span className="keyboard-hint">
-                  <kbd>←</kbd> <kbd>→</kbd> Use arrow keys or drag
+                  <kbd>←</kbd> <kbd>→</kbd> Use arrow keys in the deck or drag
                 </span>
                 <span className="touch-hint">
                   Swipe left to pass or right to like
@@ -238,16 +259,13 @@ function SwipeDeck({
         <div className="swipe-error" role="alert">
           <CircleAlert size={18} aria-hidden />
           <p>This profile was already updated.</p>
-          <button className="button secondary" autoFocus onClick={reload}>
+          <button className="button secondary" autoFocus onClick={refresh}>
             Refresh profiles
           </button>
         </div>
       )}
-      {state.phase === "matched" && (
-        <MatchDialog
-          profile={state.profile}
-          onClose={() => setState({ phase: "idle" })}
-        />
+      {state.phase === "matched" && profile && (
+        <MatchDialog profile={profile} onClose={refresh} />
       )}
     </div>
   );
