@@ -27,15 +27,31 @@ describe("atomic swipe decisions", () => {
   it("creates one canonical match for mutual likes and returns it on retry", () => {
     const first = recordSwipe(db, 1, 2, "like");
     expect(first).toEqual({ isMatch: true, createdMatch: true, matchId: 1 });
-    expect(recordSwipe(db, 1, 2, "like")).toEqual({ ...first, createdMatch: false });
-    expect({ ...db.prepare("SELECT user_one_id, user_two_id FROM matches").get() }).toEqual({ user_one_id: 1, user_two_id: 2 });
+    expect(recordSwipe(db, 1, 2, "like")).toEqual({
+      ...first,
+      createdMatch: false,
+    });
+    expect({
+      ...db.prepare("SELECT user_one_id, user_two_id FROM matches").get(),
+    }).toEqual({ user_one_id: 1, user_two_id: 2 });
     expect(db.prepare("SELECT id FROM matches").all()).toHaveLength(1);
-    expect(db.prepare("SELECT id FROM swipes WHERE from_user_id = 1").all()).toHaveLength(1);
+    expect(
+      db.prepare("SELECT id FROM swipes WHERE from_user_id = 1").all(),
+    ).toHaveLength(1);
   });
 
-  it.each([[3, "like"], [2, "pass"]] as const)("leaves profile %i unmatched after %s", (id, action) => {
-    expect(recordSwipe(db, 1, id, action)).toEqual({ isMatch: false, createdMatch: false });
-    expect(recordSwipe(db, 1, id, action)).toEqual({ isMatch: false, createdMatch: false });
+  it.each([
+    [3, "like"],
+    [2, "pass"],
+  ] as const)("leaves profile %i unmatched after %s", (id, action) => {
+    expect(recordSwipe(db, 1, id, action)).toEqual({
+      isMatch: false,
+      createdMatch: false,
+    });
+    expect(recordSwipe(db, 1, id, action)).toEqual({
+      isMatch: false,
+      createdMatch: false,
+    });
     expect(getMatches(db, 1)).toEqual([]);
   });
 
@@ -47,23 +63,51 @@ describe("atomic swipe decisions", () => {
   });
 
   it("rejects invalid inputs and user ID injection", () => {
-    for (const body of [{ profileId: 2, action: "later" }, { profileId: -2, action: "like" }, { profileId: "2", action: "like" }, { profileId: 1.6, action: "like" }, { profileId: 2, action: "like", userId: 5 }]) {
+    for (const body of [
+      { profileId: 2, action: "later" },
+      { profileId: -2, action: "like" },
+      { profileId: "2", action: "like" },
+      { profileId: 1.6, action: "like" },
+      { profileId: 2, action: "like", userId: 5 },
+    ]) {
       expect(swipeInput.safeParse(body).success).toBe(false);
     }
   });
 
   it("enforces foreign keys, unique pairs and valid actions at the database layer", () => {
-    expect(() => db.exec("INSERT INTO swipes (from_user_id,to_user_id,action) VALUES (1,9999,'like')")).toThrow();
-    expect(() => db.exec("INSERT INTO swipes (from_user_id,to_user_id,action) VALUES (1,1,'pass')")).toThrow();
-    expect(() => db.exec("INSERT INTO swipes (from_user_id,to_user_id,action) VALUES (1,2,'skip')")).toThrow();
-    expect(() => db.exec("INSERT INTO matches (user_one_id,user_two_id) VALUES (2,1)")).toThrow();
+    expect(() =>
+      db.exec(
+        "INSERT INTO swipes (from_user_id,to_user_id,action) VALUES (1,9999,'like')",
+      ),
+    ).toThrow();
+    expect(() =>
+      db.exec(
+        "INSERT INTO swipes (from_user_id,to_user_id,action) VALUES (1,1,'pass')",
+      ),
+    ).toThrow();
+    expect(() =>
+      db.exec(
+        "INSERT INTO swipes (from_user_id,to_user_id,action) VALUES (1,2,'skip')",
+      ),
+    ).toThrow();
+    expect(() =>
+      db.exec("INSERT INTO matches (user_one_id,user_two_id) VALUES (2,1)"),
+    ).toThrow();
     recordSwipe(db, 1, 2, "like");
-    expect(() => db.exec("INSERT INTO matches (user_one_id,user_two_id) VALUES (1,2)")).toThrow();
-    expect(() => db.exec("INSERT INTO swipes (from_user_id,to_user_id,action) VALUES (1,2,'like')")).toThrow();
+    expect(() =>
+      db.exec("INSERT INTO matches (user_one_id,user_two_id) VALUES (1,2)"),
+    ).toThrow();
+    expect(() =>
+      db.exec(
+        "INSERT INTO swipes (from_user_id,to_user_id,action) VALUES (1,2,'like')",
+      ),
+    ).toThrow();
   });
 
   it("rolls back the swipe if saving the match fails", () => {
-    db.exec("CREATE TRIGGER fail_match BEFORE INSERT ON matches BEGIN SELECT RAISE(ABORT, 'test failure'); END");
+    db.exec(
+      "CREATE TRIGGER fail_match BEFORE INSERT ON matches BEGIN SELECT RAISE(ABORT, 'test failure'); END",
+    );
     expect(() => recordSwipe(db, 1, 2, "like")).toThrow(/test failure/);
     expect(getFeed(db, 1)[0].id).toBe(2);
     expect(getMatches(db, 1)).toEqual([]);
@@ -73,8 +117,19 @@ describe("atomic swipe decisions", () => {
 describe("public reads", () => {
   it("only returns public fields and orders independent of incoming likes", () => {
     const before = getFeed(db, 1);
-    expect(before.map(({ id }) => id)).toEqual(Array.from({ length: 30 }, (_, i) => i + 2));
-    expect(Object.keys(before[0])).toEqual(["id", "name", "age", "photoUrl", "bio", "city", "college", "interests"]);
+    expect(before.map(({ id }) => id)).toEqual(
+      Array.from({ length: 30 }, (_, i) => i + 2),
+    );
+    expect(Object.keys(before[0])).toEqual([
+      "id",
+      "name",
+      "age",
+      "photoUrl",
+      "bio",
+      "city",
+      "college",
+      "interests",
+    ]);
     db.exec("DELETE FROM swipes WHERE to_user_id = 1");
     expect(getFeed(db, 1)).toEqual(before);
   });

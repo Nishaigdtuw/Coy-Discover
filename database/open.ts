@@ -5,7 +5,9 @@ import { seed } from "./seed";
 
 export const defaultDatabasePath = resolve("data", "coy-discover.sqlite");
 export function databasePath() {
-  return process.env.COY_DB_PATH ? resolve(process.env.COY_DB_PATH) : defaultDatabasePath;
+  return process.env.COY_DB_PATH
+    ? resolve(process.env.COY_DB_PATH)
+    : defaultDatabasePath;
 }
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {
