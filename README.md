@@ -2,7 +2,7 @@
 
 ## Project overview
 
-Coy Discover is a mobile-first discovery app where people can express interest privately and connect when that interest is mutual. It was built for Coy’s SDE internship assignment and runs locally with fictional profiles.
+Coy Discover is a mobile-first discovery app where people can express interest privately and connect when that interest is mutual.
 
 ## Screenshots
 
@@ -30,7 +30,7 @@ npm run db:setup
 npm run dev
 ```
 
-Open [Discover](http://localhost:3000/discover). Like Mira on a fresh database to see a mutual match.
+Open [Discover](http://localhost:3000/discover).
 
 SQLite defaults to `data/coy-discover.sqlite`. Set `COY_DB_PATH` to use a different file. To restore the default development database to the starter profiles, stop the server and run `npm run db:reset -- --confirm`. This clears demo progress.
 
@@ -71,4 +71,4 @@ Everyone using one instance shares the same demo identity and progress. A card a
 
 For hosting, run `npm run build` and `npm start` on a Node host with a persistent writable volume. Point `COY_DB_PATH` at the mounted volume. Keep a hosted instance restricted if demo progress needs to stay private.
 
-[Product research draft](PRODUCT_RESEARCH.md) · [Portrait provenance](public/profiles/ASSETS.md)
+[Portrait provenance](public/profiles/ASSETS.md)
