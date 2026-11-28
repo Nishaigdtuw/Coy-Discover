@@ -1,16 +1,28 @@
 # Coy Discover
 
-Coy Discover is a standalone, mobile-first SDE assignment demo. It has a blank Home tab, a profile deck, and a Matches view. A swipe becomes a match only when both people liked each other. The app includes 30 fictional adult profiles and eight seeded incoming likes.
+## Project overview
 
-| Discover on desktop                                            | Discover on mobile                                           |
-| -------------------------------------------------------------- | ------------------------------------------------------------ |
-| ![Discover on desktop](docs/screenshots/discover-desktop.webp) | ![Discover on mobile](docs/screenshots/discover-mobile.webp) |
+Coy Discover is a mobile-first discovery app where people can express interest privately and connect when that interest is mutual. It was built for Coy’s SDE internship assignment and runs locally with fictional profiles.
 
-[See the mutual match dialog](docs/screenshots/mutual-match.webp).
+## Screenshots
 
-## Run locally
+![Discover on desktop](docs/screenshots/discover-desktop.webp)
 
-Use Node.js 24.14 or later in the Node 24 release line, plus npm.
+[Mobile Discover](docs/screenshots/discover-mobile.webp) · [Match dialog](docs/screenshots/mutual-match.webp)
+
+## Features
+
+- Browse 30 fictional adult profiles. Swipe, use the Like and Pass buttons, or use the arrow keys in the deck.
+- See mutual matches and keep your decisions across reloads.
+- Retry an interrupted swipe without creating a second decision.
+
+## Tech stack
+
+Next.js, React, TypeScript, and CSS. Motion handles gestures, Zod validates requests, and Node’s SQLite driver stores profiles, swipes, and matches.
+
+## Local setup
+
+Use Node.js 24.14 or later in the Node 24 release line.
 
 ```sh
 npm ci
@@ -18,79 +30,27 @@ npm run db:setup
 npm run dev
 ```
 
-Open http://localhost:3000/discover. On a fresh database, Like Mira, dismiss the match dialog or open Matches, and Pass Arjun. Reload to see that both decisions persisted. On mobile drag right to Like or left to Pass. On a desktop you can drag, use the visible controls, or use the arrow keys while focus is in the swipe deck.
+Open [Discover](http://localhost:3000/discover). Like Mira on a fresh database to see a mutual match.
 
-The app initializes SQLite on first access. It defaults to `data/coy-discover.sqlite`. Set `COY_DB_PATH` in the server environment for another location. The app and database commands read the same Next.js environment files. See [.env.example](.env.example).
+SQLite defaults to `data/coy-discover.sqlite`. Set `COY_DB_PATH` to use a different file. To restore the default development database to the starter profiles, stop the server and run `npm run db:reset -- --confirm`. This clears demo progress.
 
-To restart the demo from scratch, stop the development server first. This explicitly clears progress in the default development database and restores its seed records.
+## API reference
 
-```sh
-npm run db:reset -- --confirm
-```
+| Endpoint       | Response                                                                                                                                                                      |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /feed`    | `{ "profiles": [...] }` with unswiped profiles in profile ID order.                                                                                                           |
+| `POST /swipe`  | Accepts `{ "profileId": 2, "action": "like" }`. A pass or a like without a match returns `{ "isMatch": false, "createdMatch": false }`. A mutual like also returns `matchId`. |
+| `GET /matches` | `{ "matches": [...] }` with match IDs, timestamps, and public profiles, newest first.                                                                                         |
 
-## Architecture
+Send swipes as JSON. Invalid requests return `400`, missing profiles return `404`, and changing a recorded decision returns `409`. Bodies larger than 1 KiB return `413`. Unsupported content types return `415`. Responses use `Cache-Control: private, no-store`.
 
-```mermaid
-flowchart LR
-  UI["Next.js UI<br/>Home / Discover / Matches"]
-  API["Node route handlers<br/>GET /feed · POST /swipe · GET /matches"]
-  SWIPE["Server-side swipe transaction"]
-  READ["Public profile projections"]
-  DB[("Persistent SQLite")]
-  UI --> API
-  API --> SWIPE
-  API --> READ
-  SWIPE --> DB
-  READ --> DB
-```
+## How matching works
 
-Next.js App Router and strict TypeScript serve the UI and API from one repository. React, Motion, Tailwind CSS, and Lucide provide the responsive interface. Zod validates API input. Node’s `node:sqlite` driver stores data locally, with foreign keys enabled, WAL journaling and an immediate write transaction for matching. See [architecture](docs/architecture.md).
+The server records the swipe and checks for a reciprocal like in the same SQLite transaction. A repeat of the same action returns the confirmed result. If that action already created a match, the retry returns the same `matchId` with `createdMatch: false`.
 
-| Table      | Main constraint                                                                      |
-| ---------- | ------------------------------------------------------------------------------------ |
-| `profiles` | Adults only. Each profile has 3–5 interests.                                         |
-| `swipes`   | One immutable `like` or `pass` decision per directed pair. Self-swipes are rejected. |
-| `matches`  | One row per canonical pair, with the smaller user ID first.                          |
+See [architecture](docs/architecture.md) for the transaction and retry decisions, and [privacy](docs/privacy.md) for the limits of the shared demo.
 
-A queued client request sends the profile ID and action. The backend checks the profile and previous decision, records the swipe, and looks for the reverse like only for a like. It inserts the match in the same transaction. Identical requests return the confirmed match ID again. A second, different action returns a conflict.
-
-## API
-
-All response bodies are JSON. Personalized responses use `Cache-Control: private, no-store`.
-
-| Request        | Response                                                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `GET /feed`    | `{"profiles":[...]}` with only unswiped public profiles, ordered by profile ID. Returns `{"profiles":[]}` when exhausted. |
-| `POST /swipe`  | `200` and the confirmed result. An identical retry of a match returns the same ID with `createdMatch:false`.              |
-| `GET /matches` | `{"matches":[{"id":1,"matchedAt":"2026-11-28T10:32:12.000Z","profile":{...}}]}`, newest first.                            |
-
-```http
-POST /swipe
-Content-Type: application/json
-
-{"profileId":2,"action":"like"}
-```
-
-```json
-{ "isMatch": true, "createdMatch": true, "matchId": 1 }
-```
-
-A pass or an unreciprocated like returns `{"isMatch":false,"createdMatch":false}`. Allowed profile fields are `id`, `name`, `age`, `photoUrl`, `bio`, `city`, `college`, and `interests`.
-
-| Status | When                                                          |
-| ------ | ------------------------------------------------------------- |
-| `400`  | Malformed JSON, invalid fields, invalid action, or self-swipe |
-| `404`  | The target profile doesn’t exist                              |
-| `409`  | A different decision was already recorded for the pair        |
-| `413`  | The body exceeds 1 KiB                                        |
-| `415`  | The request body uses a media type other than JSON            |
-| `500`  | Internal failure with a generic error body                    |
-
-## Privacy
-
-The server controls demo identity, performs the reverse-like lookup, and returns only the outcome the app needs. Feed fields, ordering and match listings keep unilateral likes private. The public repository contains the fictional seed definitions. Real user activity would live in the database and require authenticated, authorized access. See [privacy model and limits](docs/privacy.md).
-
-## Verify and run a production build
+## Testing
 
 ```sh
 npm run format:check
@@ -101,16 +61,14 @@ npx playwright install chromium
 npm run test:e2e
 npm run build
 node tests/production-smoke.mjs
-npm start
 ```
 
-Tests use isolated temporary SQLite files. The production smoke check exercises concurrent writes across two Next.js processes and then checks persistence after a restart. On Linux CI, use `npx playwright install --with-deps chromium` if browser system packages are missing. Browser tests run on port 3188, so leave that port free.
+Tests use temporary SQLite files. Playwright needs port 3188 free. The production smoke test checks competing writes and a full server restart.
 
-For hosting, run the Node build on a service with a persistent writable volume. Set `COY_DB_PATH` to a file on that volume and use one instance backed by that volume. Keep the deployment private if you want progress to remain yours. All visitors share the same demo identity and progress. Bringing real users on board would require authentication, authorization, and a production privacy and abuse-prevention model.
+## Limitations
 
-## Assignment handoff
+Everyone using one instance shares the same demo identity and progress. A card already visible in another tab can remain visible until that tab refreshes or advances. The server still keeps the first decision.
 
-- [Part A product research draft](PRODUCT_RESEARCH.md)
-- [PDF requirements and acceptance checklist](docs/assignment-checklist.md)
-- [Recording script and interview notes](docs/demo-and-interview.md)
-- [Portrait generation and asset notes](public/profiles/ASSETS.md)
+For hosting, run `npm run build` and `npm start` on a Node host with a persistent writable volume. Point `COY_DB_PATH` at the mounted volume. Keep a hosted instance restricted if demo progress needs to stay private.
+
+[Product research draft](PRODUCT_RESEARCH.md) · [Portrait provenance](public/profiles/ASSETS.md)
