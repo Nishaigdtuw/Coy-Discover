@@ -21,6 +21,13 @@ The checklist follows the supplied Coy SDE Intern Assignment PDF. The applicatio
 | Part B · Matches view                                       | Mutual matches display portrait, name, age, city and date. Covered by Playwright.                                                              |
 | Part B · Unilateral-like privacy                            | Public projection, independent feed ordering and membership tests.                                                                             |
 | Part B · Exact routes                                       | `GET /feed`, `POST /swipe` and `GET /matches` are covered with real HTTP calls.                                                                |
-| Part B · Persistence across reloads                         | Verified in Playwright and across a full restart of the production server.                                                                          |
+| Part B · Persistence across reloads                         | Verified in Playwright and across a full restart of the production server.                                                                     |
 
 See the [README](../README.md), [research draft](../PRODUCT_RESEARCH.md), and [screenshots](screenshots/discover-desktop.webp).
+
+## Verification results
+
+- Vitest passed 11 tests against isolated SQLite databases.
+- Playwright passed 14 tests in Chromium, including touch gestures and layout checks at 320, 375, 390, 768, 1024, and 1440 pixels.
+- The production smoke test stopped and restarted Next.js with the same temporary database and confirmed the same match, like, and pass through the API.
+- Inspection of the compiled browser assets found no SQLite table or column markers used by the matching engine.
