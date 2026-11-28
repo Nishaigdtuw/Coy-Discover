@@ -40,13 +40,9 @@ export function EmptyState({ matches = false }: { matches?: boolean }) {
     <section className="state-panel">
       <Icon aria-hidden />
       <h2 tabIndex={-1} data-deck-focus>
-        {matches ? "No mutual matches yet" : "You’re all caught up"}
+        {matches ? "No mutual matches yet" : "No more profiles for now"}
       </h2>
-      <p>
-        {matches
-          ? "When you and someone else like each other, they’ll appear here."
-          : "You’ve seen every profile in this round."}
-      </p>
+      {matches && <p>Your mutual matches will appear here.</p>}
       <Link
         className="button primary"
         href={matches ? "/discover" : "/discover/matches"}

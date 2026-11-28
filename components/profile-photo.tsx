@@ -4,16 +4,10 @@ import { UserRound } from "lucide-react";
 import { useState } from "react";
 import type { Profile } from "@/lib/types";
 
-export function ProfilePhoto({
-  profile,
-  className,
-}: {
-  profile: Profile;
-  className?: string;
-}) {
+export function ProfilePhoto({ profile }: { profile: Profile }) {
   const [failed, setFailed] = useState(false);
   return (
-    <div className={`profile-photo ${className ?? ""}`}>
+    <div className="profile-photo">
       {failed ? (
         <span
           className="photo-fallback"
@@ -29,7 +23,7 @@ export function ProfilePhoto({
           </span>
         </span>
       ) : (
-        // Local, pre-compressed WebP portraits are already served at their native size.
+        // Portraits are small, pre-compressed WebP files.
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={profile.photoUrl}

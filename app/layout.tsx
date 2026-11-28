@@ -6,7 +6,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: { default: "Coy Discover", template: "%s · Coy Discover" },
-  description: "A private, mutual-interest discovery demo.",
+  description: "Discover people and match when the interest is mutual.",
 };
 
 export default function RootLayout({

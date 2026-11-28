@@ -52,14 +52,14 @@ test("confirms a mutual match, opens Matches, and persists after refresh", async
     dialog.getByRole("heading", { name: "It’s a match!" }),
   ).toBeVisible();
   await expect(
-    dialog.getByRole("button", { name: "Continue Discovering" }),
+    dialog.getByRole("button", { name: "Keep browsing" }),
   ).toBeFocused();
   if (screenshotDir)
     await page.screenshot({
       path: join(screenshotDir, "mutual-match.png"),
       animations: "disabled",
     });
-  await dialog.getByRole("link", { name: "View Matches" }).click();
+  await dialog.getByRole("link", { name: /view matches/i }).click();
   await expect(
     page.getByRole("list", { name: "Mutual matches" }),
   ).toContainText("Mira Rao, 24");
@@ -151,11 +151,11 @@ test("rapid actions produce one submission and the empty deck never recycles pro
       button.click();
     });
   await expect(
-    page.getByRole("heading", { name: "You’re all caught up" }),
+    page.getByRole("heading", { name: "No more profiles for now" }),
   ).toBeVisible();
   expect(posts).toBe(1);
   await page.reload();
-  await expect(page.getByRole("link", { name: "View Matches" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /view matches/i })).toBeVisible();
 });
 
 test("loading, feed failures, and image failures recover", async ({ page }) => {
@@ -452,6 +452,10 @@ test("cancelled touch and vertical scroll leave the card untouched on a short ph
     const page = await context.newPage();
     await page.goto(baseURL + "/discover");
     await expect(card(page)).toContainText("Mira Rao");
+    await expect(
+      page.getByRole("button", { name: "Pass", exact: true }),
+    ).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 320, height: 448 });
     const cdp = await context.newCDPSession(page);
     const box = (await card(page).boundingBox())!;
     const x = Math.round(box.x + box.width / 2);
@@ -543,9 +547,47 @@ test("automated accessibility checks across Home, Discover, dialog, and Matches"
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   await check();
-  await dialog.getByRole("link", { name: "View Matches" }).click();
+  await dialog.getByRole("link", { name: /view matches/i }).click();
   await expect(
     page.getByRole("list", { name: "Mutual matches" }),
   ).toBeVisible();
   await check();
+});
+
+test("malformed Discover and Matches responses show recoverable errors", async ({
+  page,
+}) => {
+  for (const [url, endpoint, ready] of [
+    ["/discover", "/feed", "Mira Rao"],
+    ["/discover/matches", "/matches", "No mutual matches yet"],
+  ]) {
+    let malformed = true;
+    await page.route(
+      (url) => url.pathname === endpoint,
+      (route) => (malformed ? route.fulfill({ json: {} }) : route.continue()),
+    );
+    await page.goto(url);
+    const retry = page.getByRole("button", { name: "Try again" });
+    await expect(retry).toBeVisible();
+    malformed = false;
+    await retry.click();
+    await expect(
+      page.getByRole("heading", { name: new RegExp(ready) }),
+    ).toBeVisible();
+  }
+});
+
+test("leaving during a card exit keeps the confirmed swipe", async ({
+  page,
+}) => {
+  await page.goto("/discover");
+  await expect(card(page)).toContainText("Mira Rao");
+  await page.getByRole("button", { name: "Pass", exact: true }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Passed" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  await expect(page.getByRole("main")).toBeEmpty();
+  await page.getByRole("link", { name: "Discover", exact: true }).click();
+  await expect(card(page)).toContainText("Arjun Mehta");
 });

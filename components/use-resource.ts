@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 
 type Resource<T> =
-  { status: "loading" } | { status: "error" } | { status: "ready"; value: T };
+  { status: "loading" } | { status: "error" } | { status: "ready"; value: T[] };
 
-export function useResource<T>(url: string) {
+export function useResource<T>(url: string, field: string) {
   const [resource, setResource] = useState<Resource<T>>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
@@ -27,8 +27,12 @@ export function useResource<T>(url: string) {
           cache: "no-store",
         });
         if (!response.ok) throw new Error("Request failed");
-        const value = (await response.json()) as T;
-        if (!controller.signal.aborted) setResource({ status: "ready", value });
+        const body: Record<string, unknown> | null = await response.json();
+        const items = body?.[field];
+        if (!Array.isArray(items)) throw new Error("Invalid list response");
+        if (!controller.signal.aborted) {
+          setResource({ status: "ready", value: items });
+        }
       } catch {
         if (!controller.signal.aborted) setResource({ status: "error" });
       } finally {
@@ -40,7 +44,7 @@ export function useResource<T>(url: string) {
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [url, attempt]);
+  }, [url, field, attempt]);
 
   return { resource, reload };
 }

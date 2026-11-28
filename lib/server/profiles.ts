@@ -2,7 +2,7 @@ import "server-only";
 import type { DatabaseSync } from "node:sqlite";
 import type { Match, Profile } from "@/lib/types";
 
-export const publicProfileColumns =
+const publicProfileColumns =
   "p.id, p.name, p.age, p.photo_url AS photoUrl, p.bio, p.city, p.college, p.interests";
 type ProfileRow = Omit<Profile, "interests"> & { interests: string };
 

@@ -17,7 +17,7 @@ type SwipeState =
   | { phase: "matched" };
 
 export function Discover() {
-  const { resource, reload } = useResource<{ profiles: Profile[] }>("/feed");
+  const { resource, reload } = useResource<Profile>("/feed", "profiles");
   const [restoreFocus, setRestoreFocus] = useState(false);
 
   function refreshAfterSwipe() {
@@ -28,14 +28,11 @@ export function Discover() {
   return (
     <main id="main-content" className="shell discover-layout" tabIndex={-1}>
       <section className="discover-intro" aria-labelledby="discover-title">
-        <h1 id="discover-title">
-          Discover<span>.</span>
-        </h1>
-        <p>Meet someone new, one profile at a time.</p>
-        <aside className="privacy-note">
-          <LockKeyhole size={18} aria-hidden />
-          <p>Likes stay private until you both like each other.</p>
-        </aside>
+        <h1 id="discover-title">Discover</h1>
+        <div className="privacy-note">
+          <LockKeyhole size={15} aria-hidden />
+          <p>Likes are private until you match.</p>
+        </div>
       </section>
       <section className="deck" aria-label="Discover profiles">
         {resource.status === "loading" && <Loading label="Loading profiles" />}
@@ -44,7 +41,7 @@ export function Discover() {
         )}
         {resource.status === "ready" && (
           <SwipeDeck
-            profile={resource.value.profiles[0]}
+            profile={resource.value[0]}
             refresh={refreshAfterSwipe}
             restoreFocus={restoreFocus}
           />
@@ -166,10 +163,7 @@ function SwipeDeck({
       aria-keyshortcuts={profile ? "ArrowLeft ArrowRight" : undefined}
       onKeyDown={onKeyDown}
     >
-      <div
-        className={profile ? "card-stage" : undefined}
-        aria-busy={state.phase === "saving"}
-      >
+      <div aria-busy={state.phase === "saving"}>
         <AnimatePresence
           custom={state.phase === "exiting" ? state.action : "pass"}
           onExitComplete={finishExit}
@@ -222,7 +216,7 @@ function SwipeDeck({
           </div>
           <div className="gesture-hint" role="status">
             {state.phase === "saving" ? (
-              "Saving your choice…"
+              "Saving…"
             ) : state.phase === "exiting" ? (
               state.action === "like" ? (
                 "Liked"
@@ -232,10 +226,10 @@ function SwipeDeck({
             ) : (
               <>
                 <span className="keyboard-hint">
-                  <kbd>←</kbd> <kbd>→</kbd> Use arrow keys in the deck or drag
+                  <kbd>←</kbd> <kbd>→</kbd> Arrow keys or drag
                 </span>
                 <span className="touch-hint">
-                  Swipe left to pass or right to like
+                  Swipe left to pass, right to like
                 </span>
               </>
             )}
@@ -258,7 +252,7 @@ function SwipeDeck({
       {state.phase === "conflict" && (
         <div className="swipe-error" role="alert">
           <CircleAlert size={18} aria-hidden />
-          <p>This profile was already updated.</p>
+          <p>You’ve already swiped on this profile.</p>
           <button className="button secondary" autoFocus onClick={refresh}>
             Refresh profiles
           </button>

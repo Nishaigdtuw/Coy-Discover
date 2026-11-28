@@ -7,19 +7,17 @@ import { EmptyState, LoadError, Loading } from "./states";
 import { useResource } from "./use-resource";
 
 export function Matches() {
-  const { resource, reload } = useResource<{ matches: Match[] }>("/matches");
+  const { resource, reload } = useResource<Match>("/matches", "matches");
   return (
     <main id="main-content" className="shell matches-layout" tabIndex={-1}>
-      <h1>
-        Matches<span>.</span>
-      </h1>
-      <p className="matches-intro">See who you’ve liked who liked you back.</p>
+      <h1>Matches</h1>
+      <p className="matches-intro">People you’ve matched with.</p>
       {resource.status === "loading" && <Loading label="Loading matches" />}
       {resource.status === "error" && <LoadError onRetry={reload} />}
       {resource.status === "ready" &&
-        (resource.value.matches.length ? (
+        (resource.value.length ? (
           <ul className="matches-grid" aria-label="Mutual matches">
-            {resource.value.matches.map(({ id, matchedAt, profile }) => (
+            {resource.value.map(({ id, matchedAt, profile }) => (
               <li key={id} className="match-item">
                 <ProfilePhoto profile={profile} />
                 <div className="match-item-body">

@@ -4,7 +4,7 @@ import { Compass, HeartHandshake, House, Sparkle } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const tabs = [
+const navItems = [
   { name: "Home", href: "/", icon: House },
   { name: "Discover", href: "/discover", icon: Compass },
   { name: "Matches", href: "/discover/matches", icon: HeartHandshake },
@@ -17,12 +17,12 @@ export function Navigation() {
       <div className="shell nav-shell">
         <Link href="/" className="wordmark" aria-label="Coy Discover home">
           <span className="brand-mark">
-            <Sparkle size={21} fill="currentColor" />
+            <Sparkle size={17} fill="currentColor" aria-hidden />
           </span>
           Coy<span className="wordmark-secondary"> Discover</span>
         </Link>
         <nav aria-label="Main navigation">
-          {tabs.map(({ name, href, icon: Icon }) => (
+          {navItems.map(({ name, href, icon: Icon }) => (
             <Link
               key={href}
               href={href}

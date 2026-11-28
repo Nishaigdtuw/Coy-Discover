@@ -1,6 +1,6 @@
 "use client";
 
-import { Sparkles, X } from "lucide-react";
+import { X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import type { Profile } from "@/lib/types";
@@ -45,9 +45,7 @@ export function MatchDialog({
         <X size={21} aria-hidden />
       </button>
       <div className="match-photo">
-        <Sparkles className="sparkles left" aria-hidden />
         <ProfilePhoto profile={profile} />
-        <Sparkles className="sparkles right" aria-hidden />
       </div>
       <h2 id="match-heading">It’s a match!</h2>
       <p id="match-description">You and {profile.name} liked each other.</p>
@@ -57,10 +55,10 @@ export function MatchDialog({
           ref={continueButton}
           onClick={onClose}
         >
-          Continue Discovering
+          Keep browsing
         </button>
         <Link className="button secondary" href="/discover/matches">
-          View Matches
+          View matches
         </Link>
       </div>
     </dialog>
